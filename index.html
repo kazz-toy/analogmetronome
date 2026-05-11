@@ -70,13 +70,19 @@
       border:1px solid #2e2e2e;
       border-radius:12px;
       padding:12px 14px;
-      line-height:1.7;
       min-height:82px;
+      display:grid;
+      grid-template-columns:1fr 1fr;
+      gap:8px 12px;
+      align-items:center;
     }
 
     .status-line{
-      font-size:1.3rem;
+      font-size:1.28rem;
       font-weight:700;
+      line-height:1.25;
+      text-align:center;
+      white-space:nowrap;
     }
 
     .muted{
@@ -152,6 +158,7 @@
       </div>
 
       <div class="status" id="statusBox">
+        <div class="status-line" id="statusBpm">BPM 70</div>
         <div class="status-line" id="statusRhythm">4分音符</div>
         <div class="status-line" id="statusMeasure">1/1小節</div>
         <div class="status-line" id="statusBeat">1/4拍</div>
@@ -194,6 +201,11 @@
           <label for="bpmSelect">BPM</label>
           <select id="bpmSelect"></select>
         </div>
+
+        <div class="field">
+          <label for="latencySelect">Bluetooth遅延補正（表示を遅らせる）</label>
+          <select id="latencySelect"></select>
+        </div>
       </div>
     </div>
   </div>
@@ -218,12 +230,14 @@
     const patternSelect = document.getElementById("patternSelect");
     const measureSelect = document.getElementById("measureSelect");
     const bpmSelect = document.getElementById("bpmSelect");
+    const latencySelect = document.getElementById("latencySelect");
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
 
     const mainCanvas = document.getElementById("mainCanvas");
     const ctx = mainCanvas.getContext("2d");
 
+    const statusBpm = document.getElementById("statusBpm");
     const statusRhythm = document.getElementById("statusRhythm");
     const statusMeasure = document.getElementById("statusMeasure");
     const statusBeat = document.getElementById("statusBeat");
@@ -234,6 +248,13 @@
       op.textContent = String(i);
       if (i === 70) op.selected = true;
       bpmSelect.appendChild(op);
+    }
+
+    for (let ms = 0; ms <= 300; ms += 10) {
+      const op = document.createElement("option");
+      op.value = String(ms);
+      op.textContent = `${ms}ms`;
+      latencySelect.appendChild(op);
     }
 
     let audioCtx = null;
@@ -276,7 +297,7 @@
       osc.type = "sine";
 
       const freq = isAccent ? 1000 : 600;
-      const peak = isAccent ? 0.22 : 0.15;
+      const peak = isAccent ? 0.33 : 0.225;
 
       osc.frequency.setValueAtTime(freq, time);
       gain.gain.setValueAtTime(peak, time);
@@ -294,7 +315,7 @@
       osc.type = "sine";
 
       osc.frequency.setValueAtTime(800, time);
-      gain.gain.setValueAtTime(0.34, time);
+      gain.gain.setValueAtTime(0.68, time);
       gain.gain.exponentialRampToValueAtTime(0.001, time + 0.08);
 
       osc.start(time);
@@ -328,7 +349,7 @@
       highshelf.connect(gain);
       gain.connect(audioCtx.destination);
 
-      gain.gain.setValueAtTime(0.42, time);
+      gain.gain.setValueAtTime(0.84, time);
       gain.gain.exponentialRampToValueAtTime(0.001, time + 0.032);
 
       source.start(time);
@@ -398,7 +419,16 @@
       secondSubIndex = 0;
     }
 
+    function getVisualLatencySec() {
+      return parseInt(latencySelect.value || "0", 10) / 1000;
+    }
+
+    function updateStatusBpm() {
+      statusBpm.textContent = `BPM ${bpmSelect.value}`;
+    }
+
     function setStatus(rhythmText, measureText, beatText) {
+      updateStatusBpm();
       statusRhythm.textContent = rhythmText;
       statusMeasure.textContent = measureText;
       statusBeat.textContent = beatText;
@@ -541,23 +571,25 @@
     }
 
     function processDueEvents(now) {
-      while (dueVisualEvents.length && dueVisualEvents[0].time <= now) {
+      const visualLatencySec = getVisualLatencySec();
+
+      while (dueVisualEvents.length && dueVisualEvents[0].time + visualLatencySec <= now) {
         const ev = dueVisualEvents.shift();
 
         if (ev.kind === "main") {
           activeMain.subdivision = ev.subdivision;
           activeMain.subIndex = ev.subIndex;
-          activeMain.onUntil = ev.onUntil;
+          activeMain.onUntil = ev.onUntil + visualLatencySec;
         } else if (ev.kind === "second") {
           activeSecond.index = ev.secondIndex;
-          activeSecond.onUntil = ev.onUntil;
-          activeSecond.lastTime = ev.time;
+          activeSecond.onUntil = ev.onUntil + visualLatencySec;
+          activeSecond.lastTime = ev.time + visualLatencySec;
           activeSecond.interval = ev.interval;
           activeSecond.moveIndex = ev.secondIndex;
         }
       }
 
-      while (dueStatusEvents.length && dueStatusEvents[0].time <= now) {
+      while (dueStatusEvents.length && dueStatusEvents[0].time + visualLatencySec <= now) {
         const ev = dueStatusEvents.shift();
         setStatus(ev.rhythmText, ev.measureText, ev.beatText);
       }
@@ -883,6 +915,14 @@
           "1/4拍"
         );
       }
+    });
+
+    bpmSelect.addEventListener("change", () => {
+      updateStatusBpm();
+    });
+
+    latencySelect.addEventListener("change", () => {
+      // Bluetoothの音遅れに対して、表示側だけを選択msぶん遅らせます。
     });
 
     window.addEventListener("resize", () => {
